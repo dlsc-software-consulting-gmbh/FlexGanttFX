@@ -1,3 +1,5 @@
+![FlexGanttFX banner](banner.png)
+
 # FlexGanttFX
 
 [![Build](https://github.com/dlemmermann/FlexGanttFX/actions/workflows/build.yml/badge.svg)](https://github.com/dlemmermann/FlexGanttFX/actions/workflows/build.yml)
