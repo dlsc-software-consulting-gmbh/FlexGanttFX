@@ -63,7 +63,11 @@ import javafx.scene.input.MouseEvent;
 import javafx.scene.input.TransferMode;
 import javafx.util.Callback;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.ObjectInputStream;
 import java.io.Serializable;
+import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -534,7 +538,11 @@ public final class RowCanvasBehaviour<R extends Row<?, ?, ?>> {
                 evt.acceptTransferModes(TransferMode.ANY);
             }
 
-            DragInfo dragInfo = (DragInfo) dragboard.getContent(DRAG_INFO);
+            DragInfo dragInfo = getDragInfo(dragboard);
+            if (dragInfo == null) {
+                return;
+            }
+
             EditMode dragEditMode = dragInfo.getEditMode();
 
             switch (dragEditMode) {
@@ -577,7 +585,10 @@ public final class RowCanvasBehaviour<R extends Row<?, ?, ?>> {
 
     private TimeInterval getDragInterval(DragEvent evt) {
         Dragboard dragboard = evt.getDragboard();
-        DragInfo dragInfo = (DragInfo) dragboard.getContent(DRAG_INFO);
+        DragInfo dragInfo = getDragInfo(dragboard);
+        if (dragInfo == null) {
+            return null;
+        }
 
         GraphicsBase<R> graphics = canvas.getGraphics();
         ActivityRef<?> activityRef = activityBounds.getActivityRef();
@@ -633,6 +644,64 @@ public final class RowCanvasBehaviour<R extends Row<?, ?, ?>> {
         return new TimeInterval(activity.getStartTime(), activity.getEndTime());
     }
 
+    /**
+     * get {@link DragInfo}<br>
+     * <br>
+     * In JavaFX 27.0.1 and new builds of previous JavaFX versions:<br>
+     * <a target="_blank" href="https://docs.oracle.com/en/java/java-components/javafx/27/release-notes/#GUID-C0C0C7BB-79F0-446C-B731-57C53ECF0BB8"> https://docs.oracle.com/en/java/java-components/javafx/27/release-notes/#GUID-C0C0C7BB-79F0-446C-B731-57C53ECF0BB8</a><br>
+     * <b>JavaFX: Deserialization of Object Graphs from the Clipboard Is Disabled by Default (JDK-8383252 (not public))</b><br>
+     * Deserialization of object graphs is disabled by default when reading data from the clipboard or during drag-and-drop operations. For a custom {@link javafx.scene.input.DataFormat}, a directly serialized {@link String} is decoded by default; other serialized objects are returned as a {@link java.nio.ByteBuffer}.<br>
+     * Applications can restore the previous ability to deserialize arbitrary object graphs by setting the <code>javafx.dnd.deserializeObjectGraph</code> system property to <code>true</code>.<br>
+     *
+     * @param dragboard Dragboard containing serialized DragInfo data
+     * @return object of type DragInfo or null if deserialization failed
+     */
+    private DragInfo getDragInfo(Dragboard dragboard) {
+        Object rawDragInfo = dragboard.getContent(DRAG_INFO);
+
+        if (DND.isLoggable(Level.FINER)) {
+            DND.finer("dragboard content for data format " + DRAG_INFO + ": " + rawDragInfo);
+        }
+
+        if (rawDragInfo instanceof DragInfo) {
+            return (DragInfo) rawDragInfo;
+        }
+
+        if (rawDragInfo instanceof ByteBuffer) {
+            ByteBuffer source = ((ByteBuffer) rawDragInfo).duplicate();
+            byte[] data = new byte[source.remaining()];
+            source.get(data);
+            return deserializeDragInfo(data);
+        }
+
+        if (rawDragInfo instanceof byte[]) {
+            return deserializeDragInfo((byte[]) rawDragInfo);
+        }
+
+        DND.warning("unexpected drag info payload type: " + (rawDragInfo == null ? "null" : rawDragInfo.getClass().getName()));
+        return null;
+    }
+
+    /**
+     * de-serialize DragInfo<br>
+     *
+     * @param data serialized DragInfo data
+     * @return object of type DragInfo or null if deserialization failed
+     */
+    private DragInfo deserializeDragInfo(byte[] data) {
+        try (ObjectInputStream objectInputStream = new ObjectInputStream(new ByteArrayInputStream(data))) {
+            Object value = objectInputStream.readObject();
+            if (value instanceof DragInfo) {
+                return (DragInfo) value;
+            }
+            DND.warning("unexpected deserialized drag info type: " + (value == null ? "null" : value.getClass().getName()));
+            return null;
+        } catch (IOException | ClassNotFoundException e) {
+            DND.log(Level.WARNING, "failed to deserialize drag info from dragboard payload", e);
+            return null;
+        }
+    }
+
     @SuppressWarnings({"rawtypes", "unchecked"})
     private void dragDropped(DragEvent evt) {
         DND.fine("drag dropped: " + evt);
@@ -647,7 +716,10 @@ public final class RowCanvasBehaviour<R extends Row<?, ?, ?>> {
         updateMarkedTimeInterval(null);
 
         Dragboard dragboard = evt.getDragboard();
-        DragInfo dragInfo = (DragInfo) dragboard.getContent(DRAG_INFO);
+        DragInfo dragInfo = getDragInfo(dragboard);
+        if (dragInfo == null) {
+            return;
+        }
 
         EditMode dragEditMode = dragInfo.getEditMode();
 
@@ -761,7 +833,10 @@ public final class RowCanvasBehaviour<R extends Row<?, ?, ?>> {
         draw();
 
         Dragboard dragboard = evt.getDragboard();
-        DragInfo dragInfo = (DragInfo) dragboard.getContent(DRAG_INFO);
+        DragInfo dragInfo = getDragInfo(dragboard);
+        if (dragInfo == null) {
+            return;
+        }
 
         EditMode dragEditMode = dragInfo.getEditMode();
 
